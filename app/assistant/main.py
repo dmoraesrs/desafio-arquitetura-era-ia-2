@@ -41,6 +41,12 @@ def parse_model_output(text: str) -> tuple[str, list[str]]:
         return text, []
 
 
+def refresh_derived(tenant_id: str) -> dict:
+    """A base da empresa mudou: atualiza o índice e descarta as respostas derivadas dela (ADR 0002)."""
+    summary = knowledge.reindex(tenant_id)
+    return {"reindex": summary, "invalidated_answers": cache.invalidate_tenant(tenant_id)}
+
+
 @app.get("/health")
 def health():
     return {"status": "ok"}
@@ -93,7 +99,6 @@ def ask(body: AskRequest,
         messages = build_messages(tenant_id, question, chunks, employee)
         text, usage = llm.chat(messages)
         answer, cited = parse_model_output(text)
-
         titles = {c["doc_id"]: c["title"] for c in chunks}
         sources = [{"document_id": doc_id, "title": titles[doc_id]} for doc_id in dict.fromkeys(cited)
                    if doc_id in titles]
@@ -123,7 +128,7 @@ def publish_document(body: DocumentRequest,
     tenant_id = require_tenant(x_tenant_id)
     require_hr(x_role)
     knowledge.upsert_document(tenant_id, body.doc_id, body.title, body.content)
-    return {"doc_id": body.doc_id, "reindex": knowledge.reindex(tenant_id)}
+    return {"doc_id": body.doc_id, **refresh_derived(tenant_id)}
 
 
 @app.delete("/admin/documents/{doc_id}")
@@ -134,4 +139,4 @@ def revoke_document(doc_id: str,
     require_hr(x_role)
     if not knowledge.delete_document(tenant_id, doc_id):
         raise HTTPException(status_code=404, detail="documento não encontrado")
-    return {"doc_id": doc_id, "reindex": knowledge.reindex(tenant_id)}
+    return {"doc_id": doc_id, **refresh_derived(tenant_id)}
