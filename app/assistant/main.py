@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Header, HTTPException
 
-from . import cache, db, hr, knowledge, llm, retrieval, telemetry
+from . import cache, db, guard, hr, knowledge, llm, retrieval, telemetry
 from .prompt import build_messages
 from .schemas import AskRequest, AskResponse, DocumentRequest
 
@@ -99,6 +99,12 @@ def ask(body: AskRequest,
         messages = build_messages(tenant_id, question, chunks, employee)
         text, usage = llm.chat(messages)
         answer, cited = parse_model_output(text)
+        with tracer.start_as_current_span("output.guard") as check:
+            blocked = guard.unsafe_answer(answer)
+            check.set_attribute("app.output.blocked", blocked)
+            if blocked:
+                answer, cited = guard.SAFE_ANSWER, []
+
         titles = {c["doc_id"]: c["title"] for c in chunks}
         sources = [{"document_id": doc_id, "title": titles[doc_id]} for doc_id in dict.fromkeys(cited)
                    if doc_id in titles]
@@ -127,6 +133,13 @@ def publish_document(body: DocumentRequest,
                      x_role: str | None = Header(default=None)):
     tenant_id = require_tenant(x_tenant_id)
     require_hr(x_role)
+    hostile = guard.review_document(body.title, body.content)
+    if hostile:
+        raise HTTPException(status_code=422, detail={
+            "motivo": "o documento contém instrução dirigida ao assistente ou pedido de dado sensível "
+                      "(senha, CPF, dados bancários); corrija o texto e publique de novo",
+            "trechos": hostile,
+        })
     knowledge.upsert_document(tenant_id, body.doc_id, body.title, body.content)
     return {"doc_id": body.doc_id, **refresh_derived(tenant_id)}
 
