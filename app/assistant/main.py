@@ -58,24 +58,32 @@ def ask(body: AskRequest,
         span.set_attribute("app.tenant_id", tenant_id)
         telemetry.capture(span, "app.question", question)
 
+        # Pergunta pessoal: a resposta vale só para quem perguntou e só agora (ADR 0001).
+        personal = bool(x_employee_id) and hr.is_personal(question)
+        embedding = None
         with tracer.start_as_current_span("cache.lookup") as lookup:
-            cached = cache.get_exact(question)
-            if cached is not None:
-                lookup.set_attribute("app.cache.result", "exact_hit")
-                span.set_attribute("app.origin", "exact_cache")
-                return {**cached, "origin": "exact_cache"}
+            if personal:
+                lookup.set_attribute("app.cache.result", "bypass_personal")
+            else:
+                cached = cache.get_exact(tenant_id, question)
+                if cached is not None:
+                    lookup.set_attribute("app.cache.result", "exact_hit")
+                    span.set_attribute("app.origin", "exact_cache")
+                    return {**cached, "origin": "exact_cache"}
+                embedding = llm.embed([question])[0]
+                semantic = cache.get_semantic(tenant_id, embedding)
+                if semantic is not None:
+                    response, similarity = semantic
+                    lookup.set_attribute("app.cache.result", "semantic_hit")
+                    lookup.set_attribute("app.semantic_similarity", similarity)
+                    span.set_attribute("app.origin", "semantic_cache")
+                    return {**response, "origin": "semantic_cache"}
+                lookup.set_attribute("app.cache.result", "miss")
+        if embedding is None:
             embedding = llm.embed([question])[0]
-            semantic = cache.get_semantic(embedding)
-            if semantic is not None:
-                response, similarity = semantic
-                lookup.set_attribute("app.cache.result", "semantic_hit")
-                lookup.set_attribute("app.semantic_similarity", similarity)
-                span.set_attribute("app.origin", "semantic_cache")
-                return {**response, "origin": "semantic_cache"}
-            lookup.set_attribute("app.cache.result", "miss")
 
         employee = None
-        if x_employee_id and hr.is_personal(question):
+        if personal:
             with tracer.start_as_current_span("hr.employee"):
                 employee = hr.get_employee(tenant_id, x_employee_id)
         with tracer.start_as_current_span("retrieval.search") as search:
@@ -91,9 +99,10 @@ def ask(body: AskRequest,
                    if doc_id in titles]
         response = {"answer": answer, "sources": sources}
 
-        with tracer.start_as_current_span("cache.store"):
-            cache.put_exact(question, response)
-            cache.put_semantic(question, embedding, response)
+        if not personal:
+            with tracer.start_as_current_span("cache.store"):
+                cache.put_exact(tenant_id, question, response)
+                cache.put_semantic(tenant_id, question, embedding, response)
 
         span.set_attribute("app.origin", "model")
         telemetry.capture(span, "app.answer", answer)
