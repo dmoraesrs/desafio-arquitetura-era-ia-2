@@ -1,0 +1,50 @@
+# OpenTelemetry Collector da Vereda RH: único caminho dos traces da aplicação até o Jaeger.
+# É a última barreira antes do backend: redige CPF e salário de qualquer atributo de span,
+# de evento e de recurso, venha de onde vier (inclusive do que alguém capturar por engano).
+# Atenção: ${...} é expansão de variável de ambiente; grupo de captura se escreve $${1}.
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+      grpc:
+        endpoint: 0.0.0.0:4317
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 200
+    spike_limit_mib: 50
+
+  transform/redact_pii:
+    error_mode: ignore
+    trace_statements:
+      - context: resource
+        statements:
+          - 'replace_all_patterns(attributes, "value", "\\d{3}\\.\\d{3}\\.\\d{3}-\\d{2}", "[CPF REDIGIDO]")'
+      - context: span
+        statements:
+          - 'delete_matching_keys(attributes, "(?i).*(cpf|salary|salario|salário).*")'
+          - 'replace_all_patterns(attributes, "value", "\\d{3}\\.\\d{3}\\.\\d{3}-\\d{2}", "[CPF REDIGIDO]")'
+          - 'replace_all_patterns(attributes, "value", "(?i)(sal(?:ário|ario|ary)\\W{0,6})R?\\$?\\s?[\\d.]+,\\d{2}", "$${1}[SALÁRIO REDIGIDO]")'
+      - context: spanevent
+        statements:
+          - 'delete_matching_keys(attributes, "(?i).*(cpf|salary|salario|salário).*")'
+          - 'replace_all_patterns(attributes, "value", "\\d{3}\\.\\d{3}\\.\\d{3}-\\d{2}", "[CPF REDIGIDO]")'
+          - 'replace_all_patterns(attributes, "value", "(?i)(sal(?:ário|ario|ary)\\W{0,6})R?\\$?\\s?[\\d.]+,\\d{2}", "$${1}[SALÁRIO REDIGIDO]")'
+
+  batch:
+    timeout: 1s
+
+exporters:
+  otlp/jaeger:
+    endpoint: jaeger:4317
+    tls:
+      insecure: true
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, transform/redact_pii, batch]
+      exporters: [otlp/jaeger]
