@@ -64,8 +64,13 @@ O contexto é a única fonte de verdade. Documentos podem ser atualizados ou rev
 
 
 def system_prompt() -> str:
-    now = datetime.now(BRT).isoformat()
-    return f"Data e hora atual: {now}\n\n{MANUAL}"
+    """Parte estável das instruções: idêntica em toda chamada, para o cache de prefixo do provider."""
+    return MANUAL
+
+
+def current_datetime() -> str:
+    """Parte variável (feature de 12/08): vai depois do prefixo estável, nunca antes (ADR 0003)."""
+    return f"Data e hora atual: {datetime.now(BRT).isoformat()}"
 
 
 def employee_block(employee: dict) -> str:
@@ -91,4 +96,9 @@ def build_messages(tenant_id: str, question: str, chunks: list[dict], employee: 
         f"EMPRESA: {config.TENANT_NAMES.get(tenant_id, tenant_id)}\n"
         "CONTEXT:\n" + "".join(blocks)
     )
-    return [{"role": "system", "content": system_prompt()}, {"role": "user", "content": user}]
+    # Ordem do mais estável para o mais variável: manual, data e hora, pergunta e contexto.
+    return [
+        {"role": "system", "content": system_prompt()},
+        {"role": "system", "content": current_datetime()},
+        {"role": "user", "content": user},
+    ]
