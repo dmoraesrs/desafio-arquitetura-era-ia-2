@@ -1,0 +1,12 @@
+# Gitleaks com as regras padrão. Exceções: credenciais simuladas do desafio, que não dão acesso a nada
+# fora do ambiente local (tokens da borda simulada e a chave do provider-fake do .env.example).
+[extend]
+useDefault = true
+
+[allowlist]
+description = "credenciais simuladas do ambiente local"
+regexTarget = "match"
+regexes = [
+  '''Bearer tok-(ana|carlos|bruno|daniela|rh-estrela|rh-boreal)''',
+  '''sk-fake-openai-0001''',
+]

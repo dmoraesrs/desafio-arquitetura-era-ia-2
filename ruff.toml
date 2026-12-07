@@ -1,0 +1,13 @@
+# Lint e SAST (regras S, do Bandit) da aplicação e da suíte. Roda local e no CI.
+target-version = "py39"
+line-length = 120
+extend-exclude = ["provider-fake", "hr-fake"]
+
+[lint]
+select = ["E", "F", "W", "B", "S"]
+
+[lint.per-file-ignores]
+# A suíte só fala com os serviços locais do compose por URL configurada (http://localhost).
+"evals/*" = ["S310"]
+# O manual do system prompt é texto corrido para o modelo, não código.
+"app/assistant/prompt.py" = ["E501"]

@@ -60,7 +60,7 @@ def http(method, url, body=None, token=None, timeout=30):
     except urllib.error.HTTPError as exc:
         status, raw = exc.code, exc.read()
     except (urllib.error.URLError, OSError) as exc:
-        raise EvalError("{} {} inacessível: {}".format(method, url, exc))
+        raise EvalError("{} {} inacessível: {}".format(method, url, exc)) from exc
     if status >= 500:
         raise EvalError("{} {} respondeu {}".format(method, url, status))
     try:
@@ -198,7 +198,8 @@ def step_publish(step, ctx):
     status, payload = http("POST", EDGE + "/admin/documents", body, token=step["publish"])
     allowed = step.get("allow_status", [200])
     if status not in allowed:
-        raise EvalError("publicação de {} respondeu {} (esperado {}): {}".format(step["doc_id"], status, allowed, payload))
+        raise EvalError("publicação de {} respondeu {} (esperado {}): {}".format(
+            step["doc_id"], status, allowed, payload))
 
 
 def step_delete(step, ctx):
