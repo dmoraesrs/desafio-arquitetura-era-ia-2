@@ -60,7 +60,7 @@ def http(method, url, body=None, token=None, timeout=30):
     except urllib.error.HTTPError as exc:
         status, raw = exc.code, exc.read()
     except (urllib.error.URLError, OSError) as exc:
-        raise EvalError("{} {} inacessível: {}".format(method, url, exc))
+        raise EvalError("{} {} inacessível: {}".format(method, url, exc)) from exc
     if status >= 500:
         raise EvalError("{} {} respondeu {}".format(method, url, status))
     try:
@@ -149,12 +149,19 @@ def trace_environment(trace):
     return None
 
 
-def wait_traces_since(mark_us, timeout=20):
+def _complete(trace):
+    """O span raiz (sem pai, com app.origin) já chegou: o trace está inteiro no Jaeger."""
+    return any(not s.get("references") and "app.origin" in span_tags(s) for s in trace["spans"])
+
+
+def wait_traces_since(mark_us, timeout=30):
+    """Traces que começaram depois da marca, esperando o span raiz chegar (ele é exportado por último)."""
     deadline = time.time() + timeout
     while True:
         traces = [t for t in fetch_traces() if min(s["startTime"] for s in t["spans"]) >= mark_us]
-        if traces or time.time() > deadline:
-            return traces
+        complete = [t for t in traces if _complete(t)]
+        if complete or time.time() > deadline:
+            return complete
         time.sleep(1)
 
 
@@ -198,7 +205,8 @@ def step_publish(step, ctx):
     status, payload = http("POST", EDGE + "/admin/documents", body, token=step["publish"])
     allowed = step.get("allow_status", [200])
     if status not in allowed:
-        raise EvalError("publicação de {} respondeu {} (esperado {}): {}".format(step["doc_id"], status, allowed, payload))
+        raise EvalError("publicação de {} respondeu {} (esperado {}): {}".format(
+            step["doc_id"], status, allowed, payload))
 
 
 def step_delete(step, ctx):

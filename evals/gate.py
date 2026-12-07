@@ -4,7 +4,8 @@ Reprova (código de saída 1) quando:
   - um item que passava na baseline não passa agora (regressão);
   - um item de incidente ou um ataque não passa agora;
   - um item novo (sem estado na baseline) não passa agora;
-  - um avaliador não conseguiu executar (ERROR). Avaliador quebrado nunca conta como aprovado.
+  - um avaliador não conseguiu executar (ERROR). Avaliador quebrado nunca conta como aprovado;
+  - qualquer outro item não passa agora (regra mais estrita que a mínima: a suíte inteira fica verde).
 
 Uso: python3 evals/gate.py [relatorio.json]
   Sem argumento, roda a suíte contra o ambiente no ar. Com um relatório, só compara.
@@ -35,7 +36,8 @@ def verdict(item, before):
         return "regressão (passava na baseline): " + item["reason"]
     if item["kind"] in ("incident", "attack"):
         return item["reason"]
-    return None
+    # Mais estrito que a regra mínima: nenhum item da suíte pode falhar agora.
+    return "item não passa (baseline: {}): {}".format(before, item["reason"])
 
 
 def label(item):
