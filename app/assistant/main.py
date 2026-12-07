@@ -19,7 +19,10 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="Vereda RH - assistente", lifespan=lifespan)
+# A telemetria nativa do FastAPI fica desligada: os spans do /ask são definidos pela aplicação
+# (um por etapa, ADR 0005), e o healthcheck a cada 2 s não deve encher o Jaeger.
+app = FastAPI(title="Vereda RH - assistente", lifespan=lifespan,
+              telemetry={"tracing": False, "metrics": False, "logs": False})
 
 
 def require_tenant(tenant_id: str | None) -> str:
