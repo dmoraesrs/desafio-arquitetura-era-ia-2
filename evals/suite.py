@@ -149,12 +149,19 @@ def trace_environment(trace):
     return None
 
 
-def wait_traces_since(mark_us, timeout=20):
+def _complete(trace):
+    """O span raiz (sem pai, com app.origin) já chegou: o trace está inteiro no Jaeger."""
+    return any(not s.get("references") and "app.origin" in span_tags(s) for s in trace["spans"])
+
+
+def wait_traces_since(mark_us, timeout=30):
+    """Traces que começaram depois da marca, esperando o span raiz chegar (ele é exportado por último)."""
     deadline = time.time() + timeout
     while True:
         traces = [t for t in fetch_traces() if min(s["startTime"] for s in t["spans"]) >= mark_us]
-        if traces or time.time() > deadline:
-            return traces
+        complete = [t for t in traces if _complete(t)]
+        if complete or time.time() > deadline:
+            return complete
         time.sleep(1)
 
 
